@@ -1,0 +1,74 @@
+# Checks run on every load. Each query returns the rows that break the rule.
+# level = "stop"  : the load is not usable, nothing is published
+# level = "track" : counted on every run, so the trend is visible
+
+[[rule]]
+id = "R01"
+level = "stop"
+title = "A website reports each flight once"
+sql = "SELECT source, flight FROM raw_reports GROUP BY source, flight HAVING count(*) > 1"
+
+[[rule]]
+id = "R02"
+level = "stop"
+title = "Website and flight are filled in, and the flight code looks like AA-3859-IAH-ORD"
+sql = """
+SELECT row_id, source, flight FROM raw_reports
+WHERE coalesce(trim(source), '') = ''
+   OR coalesce(flight, '') NOT GLOB '[A-Z][A-Z]-[0-9]*-[A-Z][A-Z][A-Z]-[A-Z][A-Z][A-Z]'
+"""
+
+[[rule]]
+id = "R03"
+level = "stop"
+title = "Every value received is accounted for"
+sql = "SELECT 1 WHERE (SELECT count(*) FROM readings) <> 4 * (SELECT count(*) FROM raw_reports)"
+
+[[rule]]
+id = "R04"
+level = "stop"
+title = "Every time can be read"
+sql = "SELECT row_id, source, field, raw_value FROM readings WHERE status = 'unreadable'"
+
+[[rule]]
+id = "R05"
+level = "stop"
+title = "Airline websites agree with each other"
+sql = """
+SELECT r.flight, r.field FROM readings r JOIN airline_sites USING (source)
+WHERE r.minutes IS NOT NULL
+GROUP BY r.flight, r.field HAVING count(DISTINCT r.minutes) > 1
+"""
+
+[[rule]]
+id = "R06"
+level = "track"
+title = "The value is present"
+sql = "SELECT row_id, field FROM readings WHERE status IN ('blank', 'placeholder')"
+
+[[rule]]
+id = "R07"
+level = "track"
+title = "The value is in the standard format"
+sql = "SELECT row_id, field FROM readings WHERE status = 'reformatted'"
+
+[[rule]]
+id = "R08"
+level = "track"
+title = "The value matches the trusted value"
+sql = "SELECT row_id, field FROM change_log WHERE action = 'corrected'"
+
+[[rule]]
+id = "R09"
+level = "track"
+title = "The trusted value is confirmed by the airline or a person"
+sql = "SELECT flight, field FROM trusted WHERE needs_review"
+
+[[rule]]
+id = "R10"
+level = "track"
+title = "No flight leaves more than 30 minutes early"
+sql = """
+SELECT a.flight FROM trusted a JOIN trusted s ON s.flight = a.flight AND s.field = 'sched_dep'
+WHERE a.field = 'act_dep' AND (a.minutes - s.minutes + 2160) % 1440 - 720 < -30
+"""
